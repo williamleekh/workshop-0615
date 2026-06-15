@@ -1,0 +1,780 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>社交工程演練儀表板</title>
+    
+    <!-- 載入 Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- 載入 SheetJS 處理 Excel -->
+    <script src="https://cdn.sheetjs.com/xlsx-latest/package/dist/xlsx.full.min.js"></script>
+    
+    <!-- 載入 Chart.js 處理圖表 -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    
+    <!-- 載入 Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+</head>
+<body class="bg-slate-50 font-sans min-h-screen">
+
+    <div class="p-6 max-w-7xl mx-auto">
+        <!-- Header -->
+        <div class="flex flex-col md:flex-row justify-between items-center mb-8">
+            <div>
+                <h1 class="text-2xl font-bold text-slate-800 flex items-center gap-2">
+                    <i data-lucide="alert-triangle" class="text-orange-500 w-7 h-7"></i>
+                    社交工程演練分析儀表板
+                </h1>
+                <p class="text-slate-500 mt-1 text-sm">自動分析各單位與各階段信件之預覽及點擊率</p>
+            </div>
+            
+            <!-- 檔案資訊區 (預設隱藏) -->
+            <div id="file-info-header" class="mt-4 md:mt-0 items-center gap-4 hidden">
+                <span class="text-sm bg-blue-100 text-blue-800 px-3 py-1 rounded-full font-medium flex items-center gap-1">
+                    <i data-lucide="file-text" class="w-4 h-4"></i>
+                    <span id="display-file-name">檔案名稱</span>
+                </span>
+                <button onclick="resetApp()" class="text-sm text-slate-500 hover:text-slate-800 flex items-center gap-1 transition-colors">
+                    <i data-lucide="refresh-cw" class="w-4 h-4"></i> 重新上傳
+                </button>
+            </div>
+        </div>
+
+        <!-- 錯誤訊息提示區 -->
+        <div id="error-message" class="hidden mb-6 p-4 bg-red-50 text-red-600 rounded-lg text-sm flex items-center gap-2 max-w-2xl mx-auto">
+            <i data-lucide="alert-circle" class="w-4 h-4"></i>
+            <span id="error-text">發生錯誤</span>
+        </div>
+
+        <!-- 上傳區塊 -->
+        <div id="upload-view" class="bg-white rounded-2xl shadow-sm border border-slate-200 p-12 flex flex-col items-center justify-center">
+            <div class="w-20 h-20 bg-blue-50 rounded-full flex items-center justify-center mb-6">
+                <i data-lucide="file-spreadsheet" class="w-10 h-10 text-blue-500"></i>
+            </div>
+            <h2 class="text-xl font-semibold text-slate-800 mb-2">上傳演練結果報表</h2>
+            <p class="text-slate-500 text-center max-w-md mb-8">
+                請上傳包含「第一封預覽」、「第一封點擊」、「單位」等欄位的 Excel 檔案 (.xlsx, .xls)。系統將在瀏覽器端自動完成分析，確保資料隱私。
+            </p>
+            
+            <div class="flex flex-col sm:flex-row gap-4">
+                <label class="cursor-pointer bg-blue-600 hover:bg-blue-700 text-white px-6 py-3 rounded-lg font-medium shadow-sm transition-colors flex items-center justify-center gap-2">
+                    <i data-lucide="upload-cloud" class="w-5 h-5"></i>
+                    選擇 Excel 檔案
+                    <input type="file" accept=".xlsx, .xls, .csv" id="file-upload" class="hidden" />
+                </label>
+                
+                <button onclick="loadDemoData()" class="bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 px-6 py-3 rounded-lg font-medium shadow-sm transition-colors text-center">
+                    載入示範資料
+                </button>
+            </div>
+        </div>
+
+        <!-- 儀表板區塊 (預設隱藏) -->
+        <div id="dashboard-view" class="hidden space-y-6">
+            
+            <!-- 數據卡片 -->
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+                <!-- 總人數 -->
+                <div class="bg-white rounded-xl shadow-sm p-6 border-l-4 border-blue-500">
+                    <div class="flex justify-between items-start">
+                        <div>
+                            <p class="text-slate-500 text-sm font-medium mb-1">發送總人數</p>
+                            <h3 id="stat-total" class="text-3xl font-bold text-slate-800">0</h3>
+                        </div>
+                        <div class="p-3 rounded-lg bg-blue-100 text-blue-500">
+                            <i data-lucide="users" class="w-6 h-6"></i>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- 預覽率 -->
+                <div class="bg-white rounded-xl shadow-sm p-6 border-l-4 border-amber-500">
+                    <div class="flex justify-between items-start">
+                        <div>
+                            <p class="text-slate-500 text-sm font-medium mb-1">整體預覽人數 / 預覽率</p>
+                            <h3 id="stat-preview" class="text-3xl font-bold text-slate-800">0</h3>
+                            <p id="stat-preview-sub" class="text-slate-400 text-xs mt-2">佔總人數 0%</p>
+                        </div>
+                        <div class="p-3 rounded-lg bg-amber-100 text-amber-500">
+                            <i data-lucide="eye" class="w-6 h-6"></i>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 點擊率 -->
+                <div class="bg-white rounded-xl shadow-sm p-6 border-l-4 border-red-500">
+                    <div class="flex justify-between items-start">
+                        <div>
+                            <p class="text-slate-500 text-sm font-medium mb-1">整體點擊人數 / 點擊率 (受駭)</p>
+                            <h3 id="stat-click" class="text-3xl font-bold text-red-600">0</h3>
+                            <p id="stat-click-sub" class="text-slate-400 text-xs mt-2">佔總人數 0%</p>
+                        </div>
+                        <div class="p-3 rounded-lg bg-red-100 text-red-500">
+                            <i data-lucide="mouse-pointer-click" class="w-6 h-6"></i>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 導航分頁 -->
+            <div class="flex border-b border-slate-200">
+                <button onclick="switchTab('charts')" id="tab-charts" class="px-6 py-3 font-medium text-sm flex items-center gap-2 border-b-2 border-blue-500 text-blue-600 transition-colors">
+                    <i data-lucide="bar-chart-2" class="w-4 h-4"></i> 圖表分析
+                </button>
+                <button onclick="switchTab('details')" id="tab-details" class="px-6 py-3 font-medium text-sm flex items-center gap-2 border-b-2 border-transparent text-slate-500 hover:text-slate-800 transition-colors">
+                    <i data-lucide="file-text" class="w-4 h-4"></i> 詳細名單
+                </button>
+            </div>
+
+            <!-- 圖表內容區 -->
+            <div id="content-charts" class="space-y-6 block">
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                    <!-- 圖表1 -->
+                    <div class="bg-white rounded-xl shadow-sm p-6 border border-slate-100">
+                        <h3 class="text-lg font-bold text-slate-800 mb-6">各階段信件成效</h3>
+                        <div class="relative h-80">
+                            <canvas id="campaignChart"></canvas>
+                        </div>
+                    </div>
+                    <!-- 圖表2 -->
+                    <div class="bg-white rounded-xl shadow-sm p-6 border border-slate-100">
+                        <h3 class="text-lg font-bold text-slate-800 mb-6">各單位點擊率排名 (受駭程度)</h3>
+                        <div class="relative h-80">
+                            <canvas id="deptChart"></canvas>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 各階段信件成效表格 (新增) -->
+                <div class="bg-white rounded-xl shadow-sm p-6 border border-slate-100 overflow-x-auto">
+                    <h3 class="text-lg font-bold text-slate-800 mb-6 flex items-center gap-2">
+                        <i data-lucide="mail" class="w-5 h-5 text-blue-500"></i>各階段信件成效數據
+                    </h3>
+                    <table class="w-full text-sm text-left text-slate-500">
+                        <thead class="text-xs text-slate-700 uppercase bg-slate-50">
+                            <tr>
+                                <th class="px-6 py-3">階段</th>
+                                <th class="px-6 py-3 text-right">預覽人數</th>
+                                <th class="px-6 py-3 text-right">預覽率</th>
+                                <th class="px-6 py-3 text-right">點擊人數</th>
+                                <th class="px-6 py-3 text-right font-bold">點擊率</th>
+                            </tr>
+                        </thead>
+                        <tbody id="campaign-table-body">
+                            <!-- 內容由 JS 動態生成 -->
+                        </tbody>
+                    </table>
+                </div>
+
+                <!-- 各單位統計數據表格 -->
+                <div class="bg-white rounded-xl shadow-sm p-6 border border-slate-100 overflow-x-auto">
+                    <h3 class="text-lg font-bold text-slate-800 mb-6 flex items-center gap-2">
+                        <i data-lucide="table" class="w-5 h-5 text-blue-500"></i>各單位統計數據
+                    </h3>
+                    <table class="w-full text-sm text-left text-slate-500">
+                        <thead class="text-xs text-slate-700 uppercase bg-slate-50">
+                            <tr>
+                                <th class="px-6 py-3">單位</th>
+                                <th class="px-6 py-3 text-right">發送人數</th>
+                                <th class="px-6 py-3 text-right">預覽人數</th>
+                                <th class="px-6 py-3 text-right">預覽率</th>
+                                <th class="px-6 py-3 text-right">點擊人數</th>
+                                <th class="px-6 py-3 text-right font-bold">點擊率</th>
+                            </tr>
+                        </thead>
+                        <tbody id="dept-table-body">
+                            <!-- 內容由 JS 動態生成 -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- 詳細名單內容區 -->
+            <div id="content-details" class="bg-white rounded-xl shadow-sm border border-slate-100 overflow-hidden hidden">
+                <div class="p-4 border-b border-slate-200 bg-slate-50 flex justify-between items-center">
+                    <div class="flex gap-2">
+                        <button onclick="setFilter('all')" id="filter-all" class="px-4 py-2 text-sm font-medium rounded-lg transition-colors bg-blue-600 text-white">
+                            全部名單 (0)
+                        </button>
+                        <button onclick="setFilter('preview')" id="filter-preview" class="px-4 py-2 text-sm font-medium rounded-lg transition-colors bg-white text-slate-600 border border-slate-200 hover:bg-slate-50">
+                            僅顯示有預覽者 (0)
+                        </button>
+                        <button onclick="setFilter('clicked')" id="filter-clicked" class="px-4 py-2 text-sm font-medium rounded-lg transition-colors bg-white text-slate-600 border border-slate-200 hover:bg-slate-50">
+                            僅顯示有點擊者 (0)
+                        </button>
+                    </div>
+                </div>
+                <div class="overflow-x-auto max-h-[600px] overflow-y-auto relative">
+                    <table class="w-full text-sm text-left text-slate-500 relative">
+                        <thead class="text-xs text-slate-700 uppercase bg-slate-50 sticky top-0 z-10 shadow-sm">
+                            <tr>
+                                <th class="px-6 py-4">單位</th>
+                                <th class="px-6 py-4">職編</th>
+                                <th class="px-6 py-4 whitespace-nowrap">姓名</th>
+                                <th class="px-6 py-4 whitespace-nowrap">職稱</th>
+                                <th class="px-6 py-4 text-center border-l border-slate-200 whitespace-nowrap">一封預覽</th>
+                                <th class="px-6 py-4 text-center whitespace-nowrap">一封點擊</th>
+                                <th class="px-6 py-4 text-center border-l border-slate-200 whitespace-nowrap">二封預覽</th>
+                                <th class="px-6 py-4 text-center whitespace-nowrap">二封點擊</th>
+                                <th class="px-6 py-4 text-center border-l border-slate-200 whitespace-nowrap">三封預覽</th>
+                                <th class="px-6 py-4 text-center whitespace-nowrap">三封點擊</th>
+                                <th class="px-6 py-4 text-center border-l border-slate-200 font-bold">狀態</th>
+                            </tr>
+                        </thead>
+                        <tbody id="table-body">
+                            <!-- 內容由 JS 動態生成 -->
+                        </tbody>
+                    </table>
+                    <div id="table-empty" class="text-center py-12 text-slate-500 hidden">
+                        沒有符合條件的資料
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <script>
+        // 初始化 Lucide 圖示
+        lucide.createIcons();
+
+        // 應用程式狀態
+        let globalData = null;
+        let globalStats = null;
+        let activeFilter = 'all'; // 'all' 或 'clicked'
+        let chartInstances = {
+            campaign: null,
+            dept: null
+        };
+
+        // DOM 元素引用
+        const elements = {
+            uploadView: document.getElementById('upload-view'),
+            dashboardView: document.getElementById('dashboard-view'),
+            fileInfoHeader: document.getElementById('file-info-header'),
+            displayFileName: document.getElementById('display-file-name'),
+            errorMsg: document.getElementById('error-message'),
+            errorText: document.getElementById('error-text'),
+            fileUpload: document.getElementById('file-upload'),
+            
+            // 數據卡片
+            statTotal: document.getElementById('stat-total'),
+            statPreview: document.getElementById('stat-preview'),
+            statPreviewSub: document.getElementById('stat-preview-sub'),
+            statClick: document.getElementById('stat-click'),
+            statClickSub: document.getElementById('stat-click-sub'),
+            
+            // 分頁與內容
+            tabCharts: document.getElementById('tab-charts'),
+            tabDetails: document.getElementById('tab-details'),
+            contentCharts: document.getElementById('content-charts'),
+            contentDetails: document.getElementById('content-details'),
+            
+            // 表格
+            tableBody: document.getElementById('table-body'),
+            tableEmpty: document.getElementById('table-empty'),
+            filterAll: document.getElementById('filter-all'),
+            filterPreview: document.getElementById('filter-preview'),
+            filterClicked: document.getElementById('filter-clicked'),
+            
+            // 統計數據表格
+            campaignTableBody: document.getElementById('campaign-table-body'),
+            deptTableBody: document.getElementById('dept-table-body')
+        };
+
+        // 判斷是否有觸發的輔助函式
+        function isTriggered(val) {
+            return val !== null && val !== undefined && String(val).trim() !== '';
+        }
+
+        // 顯示錯誤訊息
+        function showError(msg) {
+            elements.errorText.textContent = msg;
+            elements.errorMsg.classList.remove('hidden');
+        }
+
+        // 隱藏錯誤訊息
+        function hideError() {
+            elements.errorMsg.classList.add('hidden');
+        }
+
+        // 重置應用程式狀態
+        function resetApp() {
+            globalData = null;
+            globalStats = null;
+            elements.fileUpload.value = '';
+            
+            elements.uploadView.classList.remove('hidden');
+            elements.dashboardView.classList.add('hidden');
+            elements.fileInfoHeader.classList.remove('flex');
+            elements.fileInfoHeader.classList.add('hidden');
+            hideError();
+            
+            // 銷毀圖表
+            if(chartInstances.campaign) chartInstances.campaign.destroy();
+            if(chartInstances.dept) chartInstances.dept.destroy();
+        }
+
+        // 處理檔案上傳
+        elements.fileUpload.addEventListener('change', function(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+            hideError();
+
+            const reader = new FileReader();
+            reader.onload = function(evt) {
+                let rawData;
+                
+                // 第一階段：嘗試解析 Excel 檔案
+                try {
+                    const data = new Uint8Array(evt.target.result);
+                    const workbook = XLSX.read(data, { type: 'array' });
+                    const firstSheetName = workbook.SheetNames[0];
+                    const worksheet = workbook.Sheets[firstSheetName];
+                    
+                    // 使用 header: 1 讀取為二維陣列，方便處理各種格式 (如標題不在第一列)
+                    rawData = XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: "" });
+                } catch (err) {
+                    showError('Excel 檔案讀取失敗。可能是檔案損毀、加密，或是格式不支援。詳細錯誤：' + err.message);
+                    console.error("XLSX Read Error:", err);
+                    return;
+                }
+
+                // 第二階段：處理資料與容錯
+                try {
+                    if (!rawData || rawData.length === 0) {
+                        showError('檔案中沒有資料');
+                        return;
+                    }
+
+                    // 尋找真正的標題列 (容許標題前面有空白列或說明文字)
+                    let headerRowIdx = -1;
+                    let headerMap = {};
+                    
+                    for (let i = 0; i < Math.min(20, rawData.length); i++) {
+                        const row = rawData[i];
+                        let matchCount = 0;
+                        let tempMap = {};
+                        
+                        for (let j = 0; j < row.length; j++) {
+                            // 去除欄位名稱的空白與換行，避免系統匯出格式導致比對失敗
+                            let cellName = String(row[j]).replace(/\s+/g, ''); 
+                            tempMap[j] = cellName;
+                            
+                            if (['職編', '第一封預覽', '第一封點擊', '第二封預覽', '單位', '姓名'].includes(cellName)) {
+                                matchCount++;
+                            }
+                        }
+                        
+                        // 只要找到 2 個以上關鍵欄位，就認定此列為標題列
+                        if (matchCount >= 2) { 
+                            headerRowIdx = i;
+                            headerMap = tempMap;
+                            break;
+                        }
+                    }
+
+                    if (headerRowIdx === -1) {
+                        showError('找不到符合的欄位名稱，請確保檔案內包含：第一封預覽、第一封點擊、單位等欄位。(若為 CSV 檔可能是系統匯出的文字編碼問題，請先轉存為 xlsx 再上傳)');
+                        return;
+                    }
+
+                    // 將陣列轉換為 JSON 物件格式，並清理資料
+                    const jsonData = [];
+                    for (let i = headerRowIdx + 1; i < rawData.length; i++) {
+                        const rowArray = rawData[i];
+                        
+                        // 略過完全空白的列
+                        if (rowArray.every(cell => cell === "")) continue;
+                        
+                        const rowObj = {};
+                        for (let j = 0; j < rowArray.length; j++) {
+                            const key = headerMap[j];
+                            if (key) {
+                                rowObj[key] = rowArray[j];
+                            }
+                        }
+                        jsonData.push(rowObj);
+                    }
+
+                    if (jsonData.length === 0) {
+                        showError('檔案中找不到有效的資料列');
+                        return;
+                    }
+
+                    processData(jsonData, file.name);
+                } catch (err) {
+                    showError('資料處理或畫面更新時發生錯誤。詳細資訊：' + err.message);
+                    console.error("Process Data Error:", err);
+                }
+            };
+            reader.readAsArrayBuffer(file);
+        });
+
+        // 載入示範資料
+        function loadDemoData() {
+            hideError();
+            const depts = ['資訊處', '人資處', '財務處', '業務部', '行銷部', '行政總務'];
+            const mockData = [];
+            for(let i=1; i<=150; i++) {
+                const dept = depts[Math.floor(Math.random() * depts.length)];
+                const isIT = dept === '資訊處';
+                const isSales = dept === '業務部';
+                
+                mockData.push({
+                    '職編': `E${String(i).padStart(4, '0')}`,
+                    '單位': dept,
+                    '姓名': `員工${i}`,
+                    '職稱': '專員',
+                    '第一封預覽': Math.random() > (isIT ? 0.8 : 0.4) ? 'V' : '',
+                    '第一封點擊': Math.random() > (isIT ? 0.95 : (isSales ? 0.7 : 0.85)) ? 'V' : '',
+                    '第二封預覽': Math.random() > 0.5 ? 'V' : '',
+                    '第二封點擊': Math.random() > 0.9 ? 'V' : '',
+                    '第三封預覽': Math.random() > 0.6 ? 'V' : '',
+                    '第三封點擊': Math.random() > 0.8 ? 'V' : '',
+                });
+            }
+            processData(mockData, '示範資料.xlsx');
+        }
+
+        // 處理數據並生成統計
+        function processData(data, fileName) {
+            globalData = data;
+            elements.displayFileName.textContent = fileName;
+            
+            let stats = {
+                total: data.length,
+                anyPreview: 0,
+                anyClick: 0,
+                campaigns: [
+                    { name: '第一封', preview: 0, click: 0 },
+                    { name: '第二封', preview: 0, click: 0 },
+                    { name: '第三封', preview: 0, click: 0 },
+                ],
+                departments: {},
+                processedData: []
+            };
+
+            data.forEach(row => {
+                const p1 = isTriggered(row['第一封預覽']);
+                const c1 = isTriggered(row['第一封點擊']);
+                const p2 = isTriggered(row['第二封預覽']);
+                const c2 = isTriggered(row['第二封點擊']);
+                const p3 = isTriggered(row['第三封預覽']);
+                const c3 = isTriggered(row['第三封點擊']);
+
+                const hasAnyPreview = p1 || p2 || p3;
+                const hasAnyClick = c1 || c2 || c3;
+
+                if (hasAnyPreview) stats.anyPreview++;
+                if (hasAnyClick) stats.anyClick++;
+
+                if (p1) stats.campaigns[0].preview++;
+                if (c1) stats.campaigns[0].click++;
+                if (p2) stats.campaigns[1].preview++;
+                if (c2) stats.campaigns[1].click++;
+                if (p3) stats.campaigns[2].preview++;
+                if (c3) stats.campaigns[2].click++;
+
+                const dept = row['單位'] || '未分類';
+                if (!stats.departments[dept]) {
+                    stats.departments[dept] = { name: dept, total: 0, preview: 0, click: 0 };
+                }
+                stats.departments[dept].total++;
+                if (hasAnyPreview) stats.departments[dept].preview++;
+                if (hasAnyClick) stats.departments[dept].click++;
+
+                stats.processedData.push({
+                    ...row,
+                    hasAnyPreview,
+                    hasAnyClick,
+                    clickCount: (c1?1:0) + (c2?1:0) + (c3?1:0),
+                    // 為了方便表格渲染，預先存好 Boolean 值
+                    p1, c1, p2, c2, p3, c3
+                });
+            });
+
+            // 計算各階段的百分比
+            stats.campaigns.forEach(c => {
+                c.previewRate = stats.total > 0 ? Number(((c.preview / stats.total) * 100).toFixed(1)) : 0;
+                c.clickRate = stats.total > 0 ? Number(((c.click / stats.total) * 100).toFixed(1)) : 0;
+            });
+
+            // 部門轉陣列並計算百分比，依點擊率遞減排序
+            stats.deptArray = Object.values(stats.departments).map(d => ({
+                ...d,
+                clickRate: Number(((d.click / d.total) * 100).toFixed(1)),
+                previewRate: Number(((d.preview / d.total) * 100).toFixed(1))
+            })).sort((a, b) => b.clickRate - a.clickRate);
+
+            globalStats = stats;
+            updateDashboardUI();
+        }
+
+        // 更新 UI 畫面
+        function updateDashboardUI() {
+            // 切換視圖
+            elements.uploadView.classList.add('hidden');
+            elements.dashboardView.classList.remove('hidden');
+            
+            elements.fileInfoHeader.classList.remove('hidden');
+            elements.fileInfoHeader.classList.add('flex');
+
+            // 更新數字卡片
+            elements.statTotal.textContent = globalStats.total;
+            elements.statPreview.textContent = globalStats.anyPreview;
+            elements.statPreviewSub.textContent = `佔總人數 ${((globalStats.anyPreview / globalStats.total) * 100).toFixed(1)}%`;
+            elements.statClick.textContent = globalStats.anyClick;
+            elements.statClickSub.textContent = `佔總人數 ${((globalStats.anyClick / globalStats.total) * 100).toFixed(1)}%`;
+
+            // 更新篩選器按鈕文字
+            elements.filterAll.textContent = `全部名單 (${globalStats.total})`;
+            elements.filterPreview.textContent = `僅顯示有預覽者 (${globalStats.anyPreview})`;
+            elements.filterClicked.textContent = `僅顯示有點擊者 (${globalStats.anyClick})`;
+
+            // 繪製圖表與表格
+            renderCharts();
+            renderCampaignTable();
+            renderDeptTable();
+            renderTable();
+            
+            // 預設切換回圖表 Tab
+            switchTab('charts');
+        }
+
+        // 切換分頁 (圖表 / 表格)
+        function switchTab(tab) {
+            if (tab === 'charts') {
+                elements.tabCharts.classList.replace('border-transparent', 'border-blue-500');
+                elements.tabCharts.classList.replace('text-slate-500', 'text-blue-600');
+                elements.tabDetails.classList.replace('border-blue-500', 'border-transparent');
+                elements.tabDetails.classList.replace('text-blue-600', 'text-slate-500');
+                
+                elements.contentCharts.classList.remove('hidden');
+                elements.contentDetails.classList.add('hidden');
+            } else {
+                elements.tabDetails.classList.replace('border-transparent', 'border-blue-500');
+                elements.tabDetails.classList.replace('text-slate-500', 'text-blue-600');
+                elements.tabCharts.classList.replace('border-blue-500', 'border-transparent');
+                elements.tabCharts.classList.replace('text-blue-600', 'text-slate-500');
+                
+                elements.contentDetails.classList.remove('hidden');
+                elements.contentCharts.classList.add('hidden');
+            }
+        }
+
+        // 設定表格篩選
+        function setFilter(mode) {
+            activeFilter = mode;
+            const buttons = {
+                'all': elements.filterAll,
+                'preview': elements.filterPreview,
+                'clicked': elements.filterClicked
+            };
+            
+            for (let key in buttons) {
+                if (key === mode) {
+                    buttons[key].className = `px-4 py-2 text-sm font-medium rounded-lg transition-colors text-white ${key === 'all' ? 'bg-blue-600' : key === 'preview' ? 'bg-amber-500' : 'bg-red-600'}`;
+                } else {
+                    buttons[key].className = `px-4 py-2 text-sm font-medium rounded-lg transition-colors bg-white text-slate-600 border border-slate-200 hover:bg-slate-50`;
+                }
+            }
+            renderTable();
+        }
+
+        // 渲染圖表 (使用 Chart.js)
+        function renderCharts() {
+            // Chart 1: 各階段成效 (長條圖)
+            const ctxCampaign = document.getElementById('campaignChart').getContext('2d');
+            if (chartInstances.campaign) chartInstances.campaign.destroy();
+            
+            chartInstances.campaign = new Chart(ctxCampaign, {
+                type: 'bar',
+                data: {
+                    labels: globalStats.campaigns.map(c => c.name),
+                    datasets: [
+                        {
+                            label: '預覽人數',
+                            data: globalStats.campaigns.map(c => c.preview),
+                            backgroundColor: '#3b82f6',
+                            borderRadius: 4
+                        },
+                        {
+                            label: '點擊人數',
+                            data: globalStats.campaigns.map(c => c.click),
+                            backgroundColor: '#ef4444',
+                            borderRadius: 4
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        x: { grid: { display: false } },
+                        y: { 
+                            grid: { borderDash: [3, 3], color: '#e2e8f0' },
+                            beginAtZero: true 
+                        }
+                    },
+                    plugins: { 
+                        legend: { position: 'bottom' },
+                        tooltip: {
+                            callbacks: {
+                                label: function(context) {
+                                    let label = context.dataset.label || '';
+                                    if (label) label += ': ';
+                                    if (context.parsed.y !== null) {
+                                        label += context.parsed.y + ' 人';
+                                        let percentage = ((context.parsed.y / globalStats.total) * 100).toFixed(1) + '%';
+                                        label += ` (${percentage})`;
+                                    }
+                                    return label;
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+
+            // Chart 2: 各單位點擊率排名 (水平長條圖)
+            const ctxDept = document.getElementById('deptChart').getContext('2d');
+            if (chartInstances.dept) chartInstances.dept.destroy();
+
+            // 只列出有觸發的 (預覽或點擊 > 0)
+            const triggeredDepts = globalStats.deptArray.filter(d => d.click > 0 || d.preview > 0);
+
+            // 設定依據危險程度改變顏色
+            const bgColors = triggeredDepts.map(d => d.clickRate > 20 ? '#ef4444' : '#fca5a5');
+
+            chartInstances.dept = new Chart(ctxDept, {
+                type: 'bar',
+                data: {
+                    labels: triggeredDepts.map(d => d.name),
+                    datasets: [{
+                        label: '點擊率 (%)',
+                        data: triggeredDepts.map(d => d.clickRate),
+                        backgroundColor: bgColors,
+                        borderRadius: 4
+                    }]
+                },
+                options: {
+                    indexAxis: 'y', // 改為水平
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        x: { 
+                            grid: { borderDash: [3, 3], color: '#e2e8f0' },
+                            max: 100,
+                            beginAtZero: true,
+                            ticks: { callback: function(value) { return value + '%'; } }
+                        },
+                        y: { grid: { display: false } }
+                    },
+                    plugins: { 
+                        legend: { position: 'bottom' },
+                        tooltip: {
+                            callbacks: { label: function(context) { return context.raw + '%'; } }
+                        }
+                    }
+                }
+            });
+        }
+
+        // 渲染詳細資料表
+        function renderTable() {
+            let filteredData = globalStats.processedData;
+            if (activeFilter === 'clicked') {
+                filteredData = filteredData.filter(row => row.hasAnyClick);
+            } else if (activeFilter === 'preview') {
+                filteredData = filteredData.filter(row => row.hasAnyPreview);
+            }
+
+            elements.tableBody.innerHTML = '';
+            
+            if (filteredData.length === 0) {
+                elements.tableEmpty.classList.remove('hidden');
+            } else {
+                elements.tableEmpty.classList.add('hidden');
+                
+                const getMarkHtml = (isTrue, isClick) => {
+                    if (!isTrue) return '-';
+                    if (isClick) return '<span class="text-red-500 font-bold">V</span>';
+                    return '<span class="text-blue-500 font-bold">V</span>';
+                };
+
+                const getStatusHtml = (row) => {
+                    if (row.hasAnyClick) {
+                        return `<span class="bg-red-100 text-red-800 text-xs font-medium px-2.5 py-1 rounded whitespace-nowrap">需重訓 (${row.clickCount}次)</span>`;
+                    } else if (row.hasAnyPreview) {
+                        return `<span class="bg-amber-100 text-amber-800 text-xs font-medium px-2.5 py-1 rounded whitespace-nowrap">有警覺</span>`;
+                    } else {
+                        return `<span class="bg-green-100 text-green-800 text-xs font-medium px-2.5 py-1 rounded whitespace-nowrap">未觸發</span>`;
+                    }
+                };
+
+                const rowsHtml = filteredData.map((row, idx) => `
+                    <tr class="border-b border-slate-100 hover:bg-slate-50 transition-colors ${row.hasAnyClick ? 'bg-red-50/30' : ''}">
+                        <td class="px-6 py-3 font-medium text-slate-900 whitespace-nowrap">${row['單位'] || ''}</td>
+                        <td class="px-6 py-3 whitespace-nowrap">${row['職編'] || ''}</td>
+                        <td class="px-6 py-3 whitespace-nowrap">${row['姓名'] || ''}</td>
+                        <td class="px-6 py-3 whitespace-nowrap">${row['職稱'] || ''}</td>
+                        
+                        <td class="px-6 py-3 text-center border-l border-slate-100">${getMarkHtml(row.p1, false)}</td>
+                        <td class="px-6 py-3 text-center">${getMarkHtml(row.c1, true)}</td>
+                        
+                        <td class="px-6 py-3 text-center border-l border-slate-100">${getMarkHtml(row.p2, false)}</td>
+                        <td class="px-6 py-3 text-center">${getMarkHtml(row.c2, true)}</td>
+                        
+                        <td class="px-6 py-3 text-center border-l border-slate-100">${getMarkHtml(row.p3, false)}</td>
+                        <td class="px-6 py-3 text-center">${getMarkHtml(row.c3, true)}</td>
+                        
+                        <td class="px-6 py-3 text-center border-l border-slate-100">
+                            ${getStatusHtml(row)}
+                        </td>
+                    </tr>
+                `).join('');
+                
+                elements.tableBody.innerHTML = rowsHtml;
+            }
+        }
+
+        // 渲染各階段成效統計表
+        function renderCampaignTable() {
+            if (!elements.campaignTableBody) return;
+            
+            const html = globalStats.campaigns.map(c => `
+                <tr class="border-b border-slate-100 hover:bg-slate-50 transition-colors">
+                    <td class="px-6 py-3 font-medium text-slate-900">${c.name}</td>
+                    <td class="px-6 py-3 text-right">${c.preview}</td>
+                    <td class="px-6 py-3 text-right text-amber-600 font-medium">${c.previewRate}%</td>
+                    <td class="px-6 py-3 text-right">${c.click}</td>
+                    <td class="px-6 py-3 text-right text-red-600 font-bold">${c.clickRate}%</td>
+                </tr>
+            `).join('');
+            
+            elements.campaignTableBody.innerHTML = html;
+        }
+
+        // 渲染單位統計數據表
+        function renderDeptTable() {
+            if (!elements.deptTableBody) return;
+            
+            const html = globalStats.deptArray.map(d => `
+                <tr class="border-b border-slate-100 hover:bg-slate-50 transition-colors">
+                    <td class="px-6 py-3 font-medium text-slate-900">${d.name}</td>
+                    <td class="px-6 py-3 text-right">${d.total}</td>
+                    <td class="px-6 py-3 text-right">${d.preview}</td>
+                    <td class="px-6 py-3 text-right text-amber-600 font-medium">${d.previewRate}%</td>
+                    <td class="px-6 py-3 text-right">${d.click}</td>
+                    <td class="px-6 py-3 text-right text-red-600 font-bold">${d.clickRate}%</td>
+                </tr>
+            `).join('');
+            
+            elements.deptTableBody.innerHTML = html;
+        }
+    </script>
+</body>
+</html>
